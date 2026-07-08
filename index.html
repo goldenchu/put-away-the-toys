@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>將相同的玩具放進同一個籃子中</title>
+    <!-- 使用 Tailwind CSS 進行精美排版 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts 圓體字型，非常適合兒童遊戲 -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Fredoka One', 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #FFF3E0 0%, #E1F5FE 100%);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        /* 籃子與卡片的立體微陰影與彈跳特效 */
+        .toy-card {
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            touch-action: none;
+        }
+        .toy-card:hover {
+            transform: scale(1.08) rotate(2deg);
+        }
+        .toy-card.selected {
+            border-color: #FF7043;
+            box-shadow: 0 0 20px rgba(255, 112, 67, 0.6);
+            transform: scale(1.1) rotate(-3deg);
+        }
+        .basket {
+            transition: all 0.3s ease;
+        }
+        .basket.drag-over {
+            transform: scale(1.05);
+            background-color: rgba(255, 255, 255, 0.9) !important;
+            border-color: #4CAF50 !important;
+        }
+        /* 飄動氣泡背景 */
+        .bubble {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.4);
+            animation: float-up 12s infinite linear;
+            pointer-events: none;
+            z-index: 0;
+        }
+        @keyframes float-up {
+            0% { transform: translateY(100vh) scale(0.5); opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { transform: translateY(-10vh) scale(1.2); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between overflow-x-hidden relative p-4 md:p-6">
+
+    <!-- 飄動的背景氣泡 -->
+    <div id="bubble-container" class="absolute inset-0 overflow-hidden pointer-events-none z-0"></div>
+
+    <!-- 頂部導覽列與分數看板 -->
+    <header class="w-full max-w-5xl bg-white/80 backdrop-blur-md rounded-3xl p-4 shadow-xl z-10 flex flex-col md:flex-row justify-between items-center gap-4 mb-4">
+        <div class="flex items-center gap-3">
+            <span class="text-4xl">📦</span>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-amber-600 tracking-wide">將相同的玩具放進同一個籃子中</h1>
+                <p class="text-xs md:text-sm text-gray-500 font-bold">適合 2-6 歲孩子：專注力、觀察力與分類訓練</p>
+            </div>
+        </div>
+        
+        <!-- 模式選擇 -->
+        <div class="flex flex-wrap gap-2">
+            <button onclick="switchMode('normal')" id="btn-mode-normal" class="px-3 py-1.5 rounded-full text-sm font-bold bg-amber-500 text-white shadow-md hover:bg-amber-600 transition">
+                🌟 經典學習
+            </button>
+            <button onclick="switchMode('timer')" id="btn-mode-timer" class="px-3 py-1.5 rounded-full text-sm font-bold bg-gray-200 text-gray-700 hover:bg-gray-300 transition">
+                ⏳ 限時挑戰
+            </button>
+            <button onclick="switchMode('listen')" id="btn-mode-listen" class="px-3 py-1.5 rounded-full text-sm font-bold bg-gray-200 text-gray-700 hover:bg-gray-300 transition">
+                📢 聽音辨位
+            </button>
+        </div>
+
+        <!-- 狀態資訊 -->
+        <div class="flex items-center gap-4">
+            <div class="bg-amber-100 px-4 py-2 rounded-2xl text-center shadow-inner">
+                <span class="text-xs font-bold text-amber-800 block">得分</span>
+                <span id="score-val" class="text-xl font-black text-amber-600">0 / 12</span>
+            </div>
+            <div id="timer-box" class="bg-rose-100 px-4 py-2 rounded-2xl text-center shadow-inner hidden">
+                <span id="timer-title" class="text-xs font-bold text-rose-800 block">剩餘時間</span>
+                <span id="timer-val" class="text-xl font-black text-rose-600">60s</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 語音/文字指令提示區 (聽音辨位模式專用) -->
+    <div id="instruction-panel" class="w-full max-w-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-white rounded-2xl p-4 shadow-lg text-center font-bold text-lg md:text-xl z-10 mb-4 hidden transform scale-100 transition-transform duration-300">
+        <span class="inline-block animate-bounce mr-2">📢</span>
+        請找出：<span id="instruction-text" class="text-yellow-200 underline text-2xl mx-1">玩具汽車</span> 的卡片放進對應籃子！
+        <button onclick="speakInstruction()" class="ml-3 bg-white/20 hover:bg-white/40 p-1.5 rounded-full inline-flex items-center justify-center transition" title="朗讀指令">
+            🔊
+        </button>
+    </div>
+
+    <!-- 遊戲主畫面：頂部方形籃子區 -->
+    <main class="w-full max-w-5xl flex-1 flex flex-col justify-between gap-6 z-10">
+        
+        <!-- 四個方形籃子 -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 w-full">
+            
+            <!-- 布偶籃子 -->
+            <div data-category="plush" class="basket bg-amber-50/90 border-4 border-dashed border-amber-400 rounded-3xl p-4 flex flex-col items-center justify-between min-h-[160px] md:min-h-[220px] shadow-lg relative" ondragover="allowDrop(event)" ondrop="handleDrop(event)" onclick="handleBasketClick('plush')">
+                <div class="absolute top-2 right-2 bg-amber-400/20 text-amber-800 text-xs font-bold px-2 py-0.5 rounded-full">
+                    數量: <span id="count-plush">0</span>/3
+                </div>
+                <!-- 放置在此籃子的玩具卡片疊放區 -->
+                <div id="basket-slots-plush" class="flex flex-wrap gap-1 justify-center items-center w-full flex-1 p-2 overflow-y-auto">
+                    <!-- 放進去的卡片會縮小顯示在此 -->
+                </div>
+                <!-- 籃子底部分類指示卡 -->
+                <div class="bg-amber-100 border border-amber-300 rounded-2xl p-2 w-full text-center shadow-inner mt-2 pointer-events-none">
+                    <span class="text-2xl md:text-3xl block">🧸</span>
+                    <span class="text-sm md:text-base font-black text-amber-700">布偶籃</span>
+                </div>
+            </div>
+
+            <!-- 積木籃子 -->
+            <div data-category="blocks" class="basket bg-indigo-50/90 border-4 border-dashed border-indigo-400 rounded-3xl p-4 flex flex-col items-center justify-between min-h-[160px] md:min-h-[220px] shadow-lg relative" ondragover="allowDrop(event)" ondrop="handleDrop(event)" onclick="handleBasketClick('blocks')">
+                <div class="absolute top-2 right-2 bg-indigo-400/20 text-indigo-800 text-xs font-bold px-2 py-0.5 rounded-full">
+                    數量: <span id="count-blocks">0</span>/3
+                </div>
+                <div id="basket-slots-blocks" class="flex flex-wrap gap-1 justify-center items-center w-full flex-1 p-2 overflow-y-auto"></div>
+                <div class="bg-indigo-100 border border-indigo-300 rounded-2xl p-2 w-full text-center shadow-inner mt-2 pointer-events-none">
+                    <span class="text-2xl md:text-3xl block">🧱</span>
+                    <span class="text-sm md:text-base font-black text-indigo-700">積木籃</span>
+                </div>
+            </div>
+
+            <!-- 汽車籃子 -->
+            <div data-category="cars" class="basket bg-emerald-50/90 border-4 border-dashed border-emerald-400 rounded-3xl p-4 flex flex-col items-center justify-between min-h-[160px] md:min-h-[220px] shadow-lg relative" ondragover="allowDrop(event)" ondrop="handleDrop(event)" onclick="handleBasketClick('cars')">
+                <div class="absolute top-2 right-2 bg-emerald-400/20 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded-full">
+                    數量: <span id="count-cars">0</span>/3
+                </div>
+                <div id="basket-slots-cars" class="flex flex-wrap gap-1 justify-center items-center w-full flex-1 p-2 overflow-y-auto"></div>
+                <div class="bg-emerald-100 border border-emerald-300 rounded-2xl p-2 w-full text-center shadow-inner mt-2 pointer-events-none">
+                    <span class="text-2xl md:text-3xl block">🚗</span>
+                    <span class="text-sm md:text-base font-black text-emerald-700">汽車籃</span>
+                </div>
+            </div>
+
+            <!-- 球類籃子 -->
+            <div data-category="balls" class="basket bg-rose-50/90 border-4 border-dashed border-rose-400 rounded-3xl p-4 flex flex-col items-center justify-between min-h-[160px] md:min-h-[220px] shadow-lg relative" ondragover="allowDrop(event)" ondrop="handleDrop(event)" onclick="handleBasketClick('balls')">
+                <div class="absolute top-2 right-2 bg-rose-400/20 text-rose-800 text-xs font-bold px-2 py-0.5 rounded-full">
+                    數量: <span id="count-balls">0</span>/3
+                </div>
+                <div id="basket-slots-balls" class="flex flex-wrap gap-1 justify-center items-center w-full flex-1 p-2 overflow-y-auto"></div>
+                <div class="bg-rose-100 border border-rose-300 rounded-2xl p-2 w-full text-center shadow-inner mt-2 pointer-events-none">
+                    <span class="text-2xl md:text-3xl block">🏀</span>
+                    <span class="text-sm md:text-base font-black text-rose-700">球類籃</span>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 待分類區（隨機洗牌小卡片） -->
+        <div class="bg-white/60 backdrop-blur-sm rounded-3xl p-6 shadow-inner border border-white/40 flex-1 flex flex-col justify-center min-h-[200px]">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="text-base font-black text-gray-700 flex items-center gap-2">
+                    <span>💡</span> 
+                    <span id="guide-tip">提示：可以用滑鼠拖曳卡片，或者「先點卡片、再點籃子」放進去唷！</span>
+                </h3>
+                <button onclick="resetGame()" class="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-full shadow transition text-xs flex items-center gap-1">
+                    🔄 重新洗牌
+                </button>
+            </div>
+            
+            <!-- 亂數卡片堆 -->
+            <div id="card-pile" class="flex flex-wrap gap-4 justify-center items-center content-center flex-1">
+                <!-- 動態載入 12 張洗牌小卡片 -->
+            </div>
+        </div>
+
+    </main>
+
+    <!-- 頁尾與說明 -->
+    <footer class="w-full max-w-5xl text-center text-xs text-gray-500 font-bold mt-4 z-10 py-2 border-t border-gray-300/40">
+        將相同的玩具放進同一個籃子中 © 2026 親子啟蒙益智互動系列
+    </footer>
+
+    <!-- 勝利/結算彈出視窗 -->
+    <div id="win-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-3xl max-w-md w-full p-8 text-center shadow-2xl border-4 border-yellow-400 transform scale-95 transition-transform duration-300 flex flex-col items-center">
+            <span class="text-6xl animate-bounce mb-2">🎉</span>
+            <h2 id="win-title" class="text-3xl font-black text-amber-600 mb-2">好棒！全部放對了！</h2>
+            <p id="win-description" class="text-gray-600 font-bold mb-6">你成功的把 12 個玩具全部物歸原處囉！每個籃子裡都整整齊齊的！</p>
+            
+            <!-- 評等星星 -->
+            <div class="flex gap-2 justify-center mb-6" id="star-rating">
+                <span class="text-4xl text-yellow-400">⭐</span>
+                <span class="text-4xl text-yellow-400">⭐</span>
+                <span class="text-4xl text-yellow-400">⭐</span>
+            </div>
+
+            <!-- 數據統計 -->
+            <div class="bg-amber-50 w-full rounded-2xl p-4 mb-6 border border-amber-200">
+                <div class="flex justify-between text-sm text-amber-900 font-bold mb-1">
+                    <span>正確率:</span>
+                    <span id="summary-accuracy">100% (12/12)</span>
+                </div>
+                <div class="flex justify-between text-sm text-amber-900 font-bold">
+                    <span>花費時間:</span>
+                    <span id="summary-time">18 秒</span>
+                </div>
+            </div>
+
+            <div class="flex gap-3 w-full">
+                <button onclick="closeWinModal(); resetGame();" class="flex-1 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black rounded-2xl shadow-lg transition transform active:scale-95">
+                    再玩一次 🌟
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 為了避免外部音效無法加載，使用 Web Audio API 原生合成可愛有趣的兒童音效
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new AudioContext();
+            }
+        }
+
+        // 播放可愛的波音效果
+        function playSound(type) {
+            initAudio();
+            if (!audioCtx) return;
+
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+
+            if (type === 'select') {
+                // 點選卡片聲音 (滑音向上)
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(600, now + 0.15);
+                gainNode.gain.setValueAtTime(0.15, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            } else if (type === 'correct') {
+                // 答對分類 (悅耳叮咚聲)
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, now); // C5
+                osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+                osc.frequency.setValueAtTime(783.99, now + 0.16); // G5
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (type === 'incorrect') {
+                // 答錯分類 (沉悶波形)
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.linearRampToValueAtTime(120, now + 0.25);
+                gainNode.gain.setValueAtTime(0.15, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'victory') {
+                // 勝利號角
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                notes.forEach((freq, idx) => {
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(freq, now + idx * 0.1);
+                    g.gain.setValueAtTime(0.15, now + idx * 0.1);
+                    g.gain.exponentialRampToValueAtTime(0.01, now + idx * 0.1 + 0.3);
+                    o.start(now + idx * 0.1);
+                    o.stop(now + idx * 0.1 + 0.3);
+                });
+            } else if (type === 'tick') {
+                // 時間倒數嘀嗒聲
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, now);
+                gainNode.gain.setValueAtTime(0.05, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+        }
+
+        // 定義玩具小卡片資料 (共 4 類，每類 3 種，合計 12 張不同的玩具，增添觀察度)
+        const TOY_DATABASE = [
+            // 布偶類
+            { id: 'plush_1', category: 'plush', name: '大耳泰迪熊', emoji: '🧸', color: 'from-amber-200 to-amber-300' },
+            { id: 'plush_2', category: 'plush', name: '粉紅小兔子', emoji: '🐰', color: 'from-pink-100 to-pink-200' },
+            { id: 'plush_3', category: 'plush', name: '彩虹獨角獸', emoji: '🦄', color: 'from-purple-100 to-purple-200' },
+            // 積木類
+            { id: 'blocks_1', category: 'blocks', name: '紅藍彩色積木', emoji: '🧱', color: 'from-red-200 to-blue-200' },
+            { id: 'blocks_2', category: 'blocks', name: '彩色城堡錐體', emoji: '🔺', color: 'from-yellow-100 to-red-200' },
+            { id: 'blocks_3', category: 'blocks', name: '藍黃圓柱積木', emoji: '🟡', color: 'from-blue-200 to-yellow-200' },
+            // 汽車類
+            { id: 'cars_1', category: 'cars', name: '帥氣玩具跑車', emoji: '🚗', color: 'from-red-200 to-red-300' },
+            { id: 'cars_2', category: 'cars', name: '正義小警車', emoji: '🚓', color: 'from-slate-200 to-blue-300' },
+            { id: 'cars_3', category: 'cars', name: '無敵大消防車', emoji: '🚒', color: 'from-orange-200 to-red-400' },
+            // 球類
+            { id: 'balls_1', category: 'balls', name: '帥氣籃球', emoji: '🏀', color: 'from-orange-300 to-amber-500' },
+            { id: 'balls_2', category: 'balls', name: '熱血足球', emoji: '⚽', color: 'from-slate-100 to-slate-300' },
+            { id: 'balls_3', category: 'balls', name: '彈跳棒球', emoji: '⚾', color: 'from-yellow-50 to-amber-100' }
+        ];
+
+        // 遊戲核心狀態
+        let gameMode = 'normal'; // 'normal', 'timer', 'listen'
+        let currentCards = [];   // 當前待分類區的卡片
+        let basketsData = {
+            plush: [],
+            blocks: [],
+            cars: [],
+            balls: []
+        };
+        let selectedCardId = null; // 手機點選模式，當前選取的卡片ID
+        let currentTargetCategory = ''; // 聽音辨位模式，當前指令目標分類
+        let score = 0;
+        let timerInterval = null;
+        let timeLeft = 60;
+        let gameStartTime = 0;
+        let gameEndTime = 0;
+        let totalMistakes = 0;
+
+        // 生成漂亮的背景氣泡
+        function createBubbles() {
+            const container = document.getElementById('bubble-container');
+            container.innerHTML = '';
+            const bubbleColors = ['bg-pink-200', 'bg-blue-200', 'bg-yellow-200', 'bg-green-200', 'bg-purple-200'];
+            for (let i = 0; i < 15; i++) {
+                const bubble = document.createElement('div');
+                const size = Math.random() * 40 + 20; // 20px - 60px
+                const color = bubbleColors[Math.floor(Math.random() * bubbleColors.length)];
+                bubble.className = `bubble ${color}`;
+                bubble.style.width = `${size}px`;
+                bubble.style.height = `${size}px`;
+                bubble.style.left = `${Math.random() * 100}vw`;
+                bubble.style.animationDelay = `${Math.random() * 8}s`;
+                bubble.style.animationDuration = `${Math.random() * 6 + 6}s`;
+                container.appendChild(bubble);
+            }
+        }
+
+        // 切換遊戲模式
+        function switchMode(mode) {
+            gameMode = mode;
+            playSound('select');
+
+            // 重置所有按鈕樣式
+            const buttons = {
+                normal: document.getElementById('btn-mode-normal'),
+                timer: document.getElementById('btn-mode-timer'),
+                listen: document.getElementById('btn-mode-listen')
+            };
+
+            Object.keys(buttons).forEach(k => {
+                if (k === mode) {
+                    buttons[k].className = "px-3 py-1.5 rounded-full text-sm font-bold bg-amber-500 text-white shadow-md hover:bg-amber-600 transition";
+                } else {
+                    buttons[k].className = "px-3 py-1.5 rounded-full text-sm font-bold bg-gray-200 text-gray-700 hover:bg-gray-300 transition";
+                }
+            });
+
+            // 調整介面顯示
+            const timerBox = document.getElementById('timer-box');
+            const instructionPanel = document.getElementById('instruction-panel');
+
+            if (mode === 'timer') {
+                timerBox.classList.remove('hidden');
+                instructionPanel.classList.add('hidden');
+            } else if (mode === 'listen') {
+                timerBox.classList.add('hidden');
+                instructionPanel.classList.remove('hidden');
+            } else {
+                timerBox.classList.add('hidden');
+                instructionPanel.classList.add('hidden');
+            }
+
+            resetGame();
+        }
+
+        // 聽音辨位：朗讀指令 (使用瀏覽器內建 Web Speech Synthesis API)
+        function speakInstruction() {
+            if (!('speechSynthesis' in window)) return;
+            
+            let chineseName = '';
+            switch (currentTargetCategory) {
+                case 'plush': chineseName = '布偶'; break;
+                case 'blocks': chineseName = '積木'; break;
+                case 'cars': chineseName = '玩具汽車'; break;
+                case 'balls': chineseName = '球類'; break;
+            }
+
+            // 中止之前的朗讀
+            window.speechSynthesis.cancel();
+
+            const text = `請找出：${chineseName}的卡片放進對應籃子！`;
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'zh-TW';
+            utterance.rate = 0.95; // 稍慢一點，適合小朋友聽
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // 隨機選定下一個聽音辨位目標
+        function selectNextListenTarget() {
+            // 從尚未被放滿 3 張的分類中挑一個
+            const activeCategories = [];
+            if (basketsData.plush.length < 3) activeCategories.push('plush');
+            if (basketsData.blocks.length < 3) activeCategories.push('blocks');
+            if (basketsData.cars.length < 3) activeCategories.push('cars');
+            if (basketsData.balls.length < 3) activeCategories.push('balls');
+
+            if (activeCategories.length === 0) return;
+
+            // 隨機抽選一個分類
+            currentTargetCategory = activeCategories[Math.floor(Math.random() * activeCategories.length)];
+            
+            let label = '';
+            switch (currentTargetCategory) {
+                case 'plush': label = '🧸 布偶'; break;
+                case 'blocks': label = '🧱 積木'; break;
+                case 'cars': label = '🚗 玩具汽車'; break;
+                case 'balls': label = '🏀 球類'; break;
+            }
+
+            document.getElementById('instruction-text').innerText = label;
+            
+            // 指令面板躍動動畫效果
+            const panel = document.getElementById('instruction-panel');
+            panel.classList.remove('scale-100');
+            panel.classList.add('scale-105');
+            setTimeout(() => {
+                panel.classList.remove('scale-105');
+                panel.classList.add('scale-100');
+            }, 300);
+
+            // 自動語音提示
+            speakInstruction();
+        }
+
+        // 亂數洗牌演算法 Fisher-Yates Shuffle
+        function shuffle(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // 渲染待分類區的卡片
+        function renderCardPile() {
+            const pile = document.getElementById('card-pile');
+            pile.innerHTML = '';
+
+            if (currentCards.length === 0 && score < 12) {
+                pile.innerHTML = '<p class="text-gray-400 font-bold text-lg animate-pulse">這裡沒有卡片了！</p>';
+                return;
+            }
+
+            currentCards.forEach(card => {
+                const cardEl = document.createElement('div');
+                cardEl.id = card.id;
+                cardEl.draggable = true;
+                // 調整卡片尺寸，使其更寬敞：寬 w-24->w-28 (md:w-32)，高 h-32->h-38 (md:h-44)
+                cardEl.className = `toy-card w-28 h-38 md:w-32 md:h-44 bg-gradient-to-br ${card.color} border-4 border-white rounded-3xl shadow-lg flex flex-col justify-between p-4 cursor-grab active:cursor-grabbing z-10 select-none relative`;
+                
+                // 行動裝置觸控/點擊事件支援
+                cardEl.addEventListener('dragstart', handleDragStart);
+                cardEl.addEventListener('click', (e) => handleCardClick(card.id, e));
+
+                // 將圖形字型大小從 text-3xl/4xl 大幅調升至 text-5xl/6xl，並加上輕微陰影
+                cardEl.innerHTML = `
+                    <div class="text-5xl md:text-6xl mx-auto my-auto filter drop-shadow-md transition-transform duration-300 active:scale-125">${card.emoji}</div>
+                    <div class="text-[11px] md:text-sm text-center font-black text-gray-700 bg-white/70 py-1 rounded-xl truncate px-2 w-full mt-2">${card.name}</div>
+                `;
+
+                pile.appendChild(cardEl);
+            });
+        }
+
+        // 拖拉開始事件
+        function handleDragStart(e) {
+            initAudio();
+            playSound('select');
+            e.dataTransfer.setData('text/plain', e.target.id);
+            // 行動端點選同步
+            selectCard(e.target.id);
+        }
+
+        function allowDrop(e) {
+            e.preventDefault();
+            const basket = e.currentTarget;
+            basket.classList.add('drag-over');
+        }
+
+        // 滑鼠移出拖曳區時移除外觀特效
+        document.querySelectorAll('.basket').forEach(basket => {
+            basket.addEventListener('dragleave', () => {
+                basket.classList.remove('drag-over');
+            });
+        });
+
+        // 放置放置事件
+        function handleDrop(e) {
+            e.preventDefault();
+            const basket = e.currentTarget;
+            basket.classList.remove('drag-over');
+            
+            const cardId = e.dataTransfer.getData('text/plain');
+            if (!cardId) return;
+
+            executeClassification(cardId, basket.dataset.category);
+        }
+
+        // 選取玩具卡片邏輯 (支援點選操作)
+        function selectCard(cardId) {
+            // 先清除上一次選取的樣式
+            if (selectedCardId) {
+                const prev = document.getElementById(selectedCardId);
+                if (prev) prev.classList.remove('selected');
+            }
+
+            selectedCardId = cardId;
+            const current = document.getElementById(cardId);
+            if (current) {
+                current.classList.add('selected');
+                playSound('select');
+            }
+        }
+
+        // 點選卡片事件
+        function handleCardClick(cardId, e) {
+            e.stopPropagation(); // 防止冒泡
+            initAudio();
+            selectCard(cardId);
+            document.getElementById('guide-tip').innerHTML = "🌟 請點擊上方的「對應籃子」，即可把玩具放進去囉！";
+        }
+
+        // 點選籃子事件
+        function handleBasketClick(basketCategory) {
+            if (!selectedCardId) return;
+            executeClassification(selectedCardId, basketCategory);
+        }
+
+        // 核心邏輯：判定玩具分類與卡片置放
+        function executeClassification(cardId, basketCategory) {
+            const cardIndex = currentCards.findIndex(c => c.id === cardId);
+            if (cardIndex === -1) return; // 該卡片不在待分類區
+            
+            const cardObj = currentCards[cardIndex];
+
+            // 規則一：聽音辨位模式限定配對
+            if (gameMode === 'listen' && cardObj.category !== currentTargetCategory) {
+                playSound('incorrect');
+                totalMistakes++;
+                const panel = document.getElementById('instruction-panel');
+                panel.classList.add('bg-rose-500', 'animate-shake');
+                setTimeout(() => {
+                    panel.classList.remove('bg-rose-500', 'animate-shake');
+                }, 500);
+                showInGameMessage(`不對唷！現在要找的是【${document.getElementById('instruction-text').innerText}】喔！`, 'error');
+                return;
+            }
+
+            // 規則二：投遞對應檢驗 (如果一般投遞，判斷是否投對籃子)
+            if (cardObj.category === basketCategory) {
+                // 分類正確！
+                playSound('correct');
+                
+                // 將卡片移出待分類區，加入籃子資料庫
+                currentCards.splice(cardIndex, 1);
+                basketsData[basketCategory].push(cardObj);
+
+                // 更新畫面顯示
+                updateBasketDisplay(basketCategory);
+                renderCardPile();
+
+                // 累加計分
+                score++;
+                document.getElementById('score-val').innerText = `${score} / 12`;
+
+                // 聽音辨位：挑選下個目標
+                if (gameMode === 'listen') {
+                    selectNextListenTarget();
+                }
+
+                // 每次答對，重設手機選取狀態
+                selectedCardId = null;
+                document.getElementById('guide-tip').innerHTML = "🌟 答對囉！請繼續挑戰下一張玩具卡片！";
+
+                // 檢查是否所有都分類完畢
+                if (score === 12) {
+                    endGame(true);
+                }
+            } else {
+                // 分類錯誤！
+                playSound('incorrect');
+                totalMistakes++;
+                showInGameMessage(`哎呀！【${cardObj.name}】放錯籃子囉，再仔細觀察一下！`, 'error');
+                
+                // 特效提示籃子錯誤
+                const wrongBasket = document.querySelector(`.basket[data-category="${basketCategory}"]`);
+                wrongBasket.classList.add('border-rose-500', 'bg-rose-100');
+                setTimeout(() => {
+                    wrongBasket.classList.remove('border-rose-500', 'bg-rose-100');
+                }, 600);
+            }
+        }
+
+        // 浮動訊息通知
+        function showInGameMessage(text, type) {
+            const msg = document.createElement('div');
+            msg.className = `fixed bottom-24 left-1/2 -translate-x-1/2 px-6 py-3 rounded-2xl shadow-lg text-white font-bold text-sm md:text-base z-50 transition-all duration-300 transform scale-90 opacity-0 ${
+                type === 'error' ? 'bg-rose-500' : 'bg-green-500'
+            }`;
+            msg.innerText = text;
+            document.body.appendChild(msg);
+
+            // 動畫浮現與消失
+            setTimeout(() => {
+                msg.classList.remove('scale-90', 'opacity-0');
+                msg.classList.add('scale-100', 'opacity-100');
+            }, 50);
+
+            setTimeout(() => {
+                msg.classList.remove('scale-100', 'opacity-100');
+                msg.classList.add('scale-90', 'opacity-0');
+                setTimeout(() => msg.remove(), 300);
+            }, 2500);
+        }
+
+        // 更新指定籃子內部卡片的小圖預覽
+        function updateBasketDisplay(category) {
+            const slotContainer = document.getElementById(`basket-slots-${category}`);
+            const countLabel = document.getElementById(`count-${category}`);
+            const cardsInBasket = basketsData[category];
+
+            countLabel.innerText = cardsInBasket.length;
+            slotContainer.innerHTML = '';
+
+            cardsInBasket.forEach(card => {
+                const miniature = document.createElement('div');
+                // 迷你版縮圖，讓投進去的卡片有實體降落感
+                miniature.className = `w-12 h-16 bg-gradient-to-br ${card.color} border-2 border-white rounded-xl shadow-md flex flex-col justify-center items-center relative animate-bounce-short`;
+                miniature.innerHTML = `
+                    <span class="text-xl">${card.emoji}</span>
+                    <span class="text-[6px] text-gray-700 bg-white/70 px-0.5 rounded scale-75 mt-0.5 truncate max-w-full">${card.name}</span>
+                `;
+                slotContainer.appendChild(miniature);
+            });
+        }
+
+        // 設定與開啟計時器
+        function startTimer() {
+            clearInterval(timerInterval);
+            timeLeft = 60;
+            const timerVal = document.getElementById('timer-val');
+            timerVal.innerText = `${timeLeft}s`;
+            
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timerVal.innerText = `${timeLeft}s`;
+
+                if (timeLeft <= 10) {
+                    timerVal.classList.add('animate-ping', 'text-rose-600');
+                    playSound('tick');
+                } else {
+                    timerVal.classList.remove('animate-ping');
+                }
+
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    endGame(false); // 時間到，挑戰失敗
+                }
+            }, 1000);
+        }
+
+        // 遊戲結束處理（通關或逾時）
+        function endGame(isSuccess) {
+            clearInterval(timerInterval);
+            gameEndTime = Date.now();
+            const timeElapsed = Math.round((gameEndTime - gameStartTime) / 1000);
+
+            const modal = document.getElementById('win-modal');
+            const winTitle = document.getElementById('win-title');
+            const winDesc = document.getElementById('win-description');
+            const summaryAccuracy = document.getElementById('summary-accuracy');
+            const summaryTime = document.getElementById('summary-time');
+            const starContainer = document.getElementById('star-rating');
+
+            if (isSuccess) {
+                playSound('victory');
+                winTitle.innerText = "🏆 恭喜闖關成功！";
+                winDesc.innerText = "好棒！所有的玩具都完美的回到自己的籃子了！媽媽跟老師都為你鼓掌！";
+                
+                // 評價星星（根據時間與錯誤次數給星）
+                let stars = '⭐';
+                if (totalMistakes <= 1 && (gameMode !== 'timer' || timeLeft > 25)) {
+                    stars = '⭐⭐⭐';
+                } else if (totalMistakes <= 3) {
+                    stars = '⭐⭐';
+                }
+                starContainer.innerHTML = stars.split('').map(() => `<span class="text-5xl text-yellow-400 animate-pulse">⭐</span>`).join('');
+                
+                // 五彩碎紙歡慶
+                createConfetti();
+            } else {
+                playSound('incorrect');
+                winTitle.innerText = "⏰ 時間到囉！";
+                winDesc.innerText = "別灰心！再多練習幾次，你一定能又快又準確的分類好！加油！";
+                starContainer.innerHTML = `<span class="text-5xl text-gray-300">⭐</span>`;
+            }
+
+            // 統計結算
+            const accuracy = Math.round((score / (score + totalMistakes)) * 100) || 0;
+            summaryAccuracy.innerText = `${accuracy}% (答錯 ${totalMistakes} 次)`;
+            summaryTime.innerText = `${timeElapsed} 秒`;
+
+            // 顯示彈出視窗
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modal.querySelector('div').classList.remove('scale-95');
+            }, 50);
+        }
+
+        function closeWinModal() {
+            const modal = document.getElementById('win-modal');
+            modal.classList.add('opacity-0');
+            modal.querySelector('div').classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        // 重置/初始化遊戲
+        function resetGame() {
+            clearInterval(timerInterval);
+            
+            // 清空籃子資料
+            basketsData = {
+                plush: [],
+                blocks: [],
+                cars: [],
+                balls: []
+            };
+
+            // 更新四個籃子的畫面
+            updateBasketDisplay('plush');
+            updateBasketDisplay('blocks');
+            updateBasketDisplay('cars');
+            updateBasketDisplay('balls');
+
+            // 初始化卡片堆 (重新洗牌)
+            currentCards = shuffle(TOY_DATABASE);
+            renderCardPile();
+
+            // 重置計分與錯誤數
+            score = 0;
+            totalMistakes = 0;
+            selectedCardId = null;
+            document.getElementById('score-val').innerText = "0 / 12";
+            document.getElementById('guide-tip').innerHTML = "🌟 提示：可以用滑鼠拖曳卡片，或者「先點卡片、再點籃子」放進去唷！";
+
+            // 啟動對應模式特定機制
+            gameStartTime = Date.now();
+            if (gameMode === 'timer') {
+                startTimer();
+            } else if (gameMode === 'listen') {
+                selectNextListenTarget();
+            }
+        }
+
+        // 五彩碎紙屑歡慶特效
+        function createConfetti() {
+            for (let i = 0; i < 80; i++) {
+                const confetti = document.createElement('div');
+                const colors = ['#FFC107', '#FF5722', '#E91E63', '#9C27B0', '#3F51B5', '#00BCD4', '#4CAF50', '#8BC34A'];
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                
+                confetti.className = 'absolute pointer-events-none z-50';
+                confetti.style.width = `${Math.random() * 8 + 6}px`;
+                confetti.style.height = `${Math.random() * 15 + 8}px`;
+                confetti.style.backgroundColor = color;
+                confetti.style.left = `${Math.random() * 100}vw`;
+                confetti.style.top = `-20px`;
+                confetti.style.borderRadius = '3px';
+                
+                // 隨機落體軌跡
+                const duration = Math.random() * 2 + 1.5;
+                const rotate = Math.random() * 360;
+                confetti.style.transform = `rotate(${rotate}deg)`;
+                confetti.style.transition = `transform ${duration}s linear, top ${duration}s cubic-bezier(0.1, 0.8, 0.3, 1), left ${duration}s ease-out`;
+                
+                document.body.appendChild(confetti);
+
+                // 強制瀏覽器重繪觸起動畫
+                setTimeout(() => {
+                    confetti.style.top = '100vh';
+                    confetti.style.left = `${parseFloat(confetti.style.left) + (Math.random() * 20 - 10)}vw`;
+                    confetti.style.transform = `rotate(${rotate + Math.random() * 720}deg)`;
+                }, 50);
+
+                // 動畫結束自動刪除粒子
+                setTimeout(() => confetti.remove(), duration * 1000);
+            }
+        }
+
+        // 頁面載入完成啟動
+        window.onload = function() {
+            createBubbles();
+            resetGame();
+        };
+    </script>
+</body>
+</html>
